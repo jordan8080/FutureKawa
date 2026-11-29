@@ -5,9 +5,11 @@ import { Card } from '../components/ui/Card'
 import { StatusBadge } from '../components/ui/Badge'
 import { AlertItem } from '../components/alerts/AlertItem'
 import { PageLoader } from '../components/ui/LoadingSpinner'
+import { CountriesPanel } from '../components/admin/CountriesPanel'
 import { lotsApi, alertsApi, warehousesApi } from '../api'
 import { COUNTRIES_CONFIG } from '../data/mockData'
 import { getWarehouseStatus } from '../utils/statusUtils'
+import { useAuth } from '../auth/AuthContext'
 
 const countries = Object.values(COUNTRIES_CONFIG)
 
@@ -82,19 +84,28 @@ function CountryCard({ country, warehouses, lots }) {
 }
 
 export function Dashboard() {
+  const { can } = useAuth()
   const [loading, setLoading] = useState(true)
   const [lots, setLots] = useState([])
   const [alerts, setAlerts] = useState([])
   const [warehouses, setWarehouses] = useState([])
 
   useEffect(() => {
-    Promise.all([lotsApi.getAll(), alertsApi.getActive(), warehousesApi.getAll()])
-      .then(([lotsData, alertsData, warehousesData]) => {
-        setLots(lotsData)
-        setAlerts(alertsData)
-        setWarehouses(warehousesData)
-      })
-      .finally(() => setLoading(false))
+    let active = true
+    const load = (initial) => {
+      Promise.all([lotsApi.getAll(), alertsApi.getActive(), warehousesApi.getAll()])
+        .then(([lotsData, alertsData, warehousesData]) => {
+          if (!active) return
+          setLots(lotsData)
+          setAlerts(alertsData)
+          setWarehouses(warehousesData)
+        })
+        .catch(() => {})
+        .finally(() => { if (initial && active) setLoading(false) })
+    }
+    load(true)
+    const id = setInterval(() => load(false), 8000) // rafraîchissement live
+    return () => { active = false; clearInterval(id) }
   }, [])
 
   if (loading) return <PageLoader />
@@ -178,6 +189,9 @@ export function Dashboard() {
           </div>
         )}
       </div>
+
+      {/* Administration des pays (registre central) — admins uniquement */}
+      {can('countries:manage') && <CountriesPanel />}
     </div>
   )
 }

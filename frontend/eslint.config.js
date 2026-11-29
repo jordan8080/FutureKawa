@@ -26,4 +26,9 @@ export default defineConfig([
       'no-unused-vars': ['error', { varsIgnorePattern: '^[A-Z_]' }],
     },
   },
+  {
+    // Fichiers de configuration exécutés par Node (process.env…).
+    files: ['*.config.js'],
+    languageOptions: { globals: globals.node },
+  },
 ])

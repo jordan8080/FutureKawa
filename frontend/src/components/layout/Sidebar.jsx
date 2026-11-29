@@ -2,6 +2,7 @@ import { NavLink, useLocation } from 'react-router-dom'
 import { COUNTRIES_CONFIG } from '../../data/mockData'
 import { ALERTS, LOTS } from '../../data/mockData'
 import { clsx } from 'clsx'
+import { useAuth, ROLE_LABELS } from '../../auth/AuthContext'
 
 const countries = Object.values(COUNTRIES_CONFIG)
 const activeAlertCount = ALERTS.filter(a => a.status === 'active').length
@@ -33,7 +34,14 @@ function NavItem({ to, children, badge }) {
   )
 }
 
+function initials(name = '') {
+  return name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('') || '?'
+}
+
 export function Sidebar() {
+  const { user, can, logout } = useAuth()
+  const managed = user?.country ? COUNTRIES_CONFIG[user.country] : null
+
   return (
     <aside className="fixed left-0 top-0 h-screen w-64 bg-gray-950 border-r border-gray-800 flex flex-col z-40">
       {/* Logo */}
@@ -77,19 +85,41 @@ export function Sidebar() {
             )
           })}
         </div>
+
+        <div className="pt-4">
+          <p className="text-xs font-semibold text-gray-600 uppercase tracking-widest px-3 mb-2">Compte</p>
+          <NavItem to="/profil">
+            <span className="flex items-center gap-2.5">
+              <span>👤</span> Mon profil
+            </span>
+          </NavItem>
+          {can('users:manage') && (
+            <NavItem to="/utilisateurs">
+              <span className="flex items-center gap-2.5">
+                <span>👥</span> Utilisateurs
+              </span>
+            </NavItem>
+          )}
+        </div>
       </nav>
 
       {/* Footer */}
       <div className="px-4 py-4 border-t border-gray-800">
         <div className="flex items-center gap-2.5 px-2 py-2 rounded-lg">
-          <div className="w-7 h-7 bg-gray-700 rounded-full flex items-center justify-center text-xs font-bold text-gray-300">
-            HQ
+          <div className="w-7 h-7 bg-gray-700 rounded-full flex items-center justify-center text-xs font-bold text-gray-300 flex-shrink-0">
+            {initials(user?.fullName)}
           </div>
-          <div>
-            <p className="text-xs font-medium text-gray-300">Siège central</p>
-            <p className="text-xs text-gray-600">Direction SI</p>
+          <div className="min-w-0">
+            <p className="text-xs font-medium text-gray-300 truncate" title={user?.email}>{user?.fullName}</p>
+            <p className="text-xs text-gray-600 truncate">
+              {ROLE_LABELS[user?.role] ?? user?.role}{managed ? ` · ${managed.emoji} ${managed.name}` : ''}
+            </p>
           </div>
-          <span className="ml-auto w-2 h-2 bg-emerald-400 rounded-full" title="Connecté" />
+          <button
+            onClick={logout}
+            className="ml-auto text-gray-500 hover:text-red-400 transition-colors text-xs"
+            title="Se déconnecter"
+          >⏻</button>
         </div>
       </div>
     </aside>
