@@ -11,6 +11,7 @@ import { NewWarehouseForm } from '../components/forms/NewWarehouseForm'
 import { lotsApi, warehousesApi } from '../api'
 import { COUNTRIES_CONFIG } from '../data/mockData'
 import { getWarehouseStatus } from '../utils/statusUtils'
+import { useAuth } from '../auth/AuthContext'
 
 const STATUS_FILTER_OPTIONS = [
   { value: 'all', label: 'Tous les statuts' },
@@ -24,8 +25,14 @@ export function CountryPage() {
   const { countryId } = useParams()
   const navigate = useNavigate()
   const country = COUNTRIES_CONFIG[countryId]
+  const { can } = useAuth()
+  const canEditLots = can('lots:write', countryId)
+  const canEditWarehouses = can('warehouses:write', countryId)
 
-  const [loading, setLoading] = useState(true)
+  // Pays dont les données sont chargées : la page affiche le loader tant qu'il
+  // diffère du pays demandé (changement de pays inclus), sans setState dans l'effet.
+  const [loadedCountry, setLoadedCountry] = useState(null)
+  const loading = loadedCountry !== countryId
   const [lots, setLots] = useState([])
   const [warehouses, setWarehouses] = useState([])
   const [selectedWarehouse, setSelectedWarehouse] = useState('all')
@@ -45,17 +52,18 @@ export function CountryPage() {
 
   useEffect(() => {
     if (!country) return
-    setLoading(true)
-    refetch().finally(() => setLoading(false))
+    refetch().finally(() => setLoadedCountry(countryId))
     const id = setInterval(refetch, 8000) // live + rafraîchit après CRUD
     return () => clearInterval(id)
   }, [countryId, country, refetch])
 
   const handleCreateLot = async (data) => {
     setActionError('')
-    await lotsApi.create({ ...data, country: countryId })
-    setShowLotForm(false)
-    await refetch()
+    try {
+      await lotsApi.create({ ...data, country: countryId })
+      setShowLotForm(false)
+      await refetch()
+    } catch (e) { setActionError(e.message) }
   }
   const handleDeleteLot = async (lotId) => {
     if (!window.confirm(`Supprimer le lot ${lotId} ?`)) return
@@ -64,9 +72,11 @@ export function CountryPage() {
   }
   const handleCreateWarehouse = async (data) => {
     setActionError('')
-    await warehousesApi.create({ ...data, country: countryId })
-    setShowWarehouseForm(false)
-    await refetch()
+    try {
+      await warehousesApi.create({ ...data, country: countryId })
+      setShowWarehouseForm(false)
+      await refetch()
+    } catch (e) { setActionError(e.message) }
   }
   const handleDeleteWarehouse = async (id) => {
     if (!window.confirm('Supprimer cet entrepôt ?')) return
@@ -148,11 +158,15 @@ export function CountryPage() {
       <div>
         <div className="flex items-center justify-between mb-3">
           <h2 className="text-base font-semibold text-white">Conditions actuelles par entrepôt</h2>
-          <Button size="sm" variant="secondary" onClick={() => setShowWarehouseForm(s => !s)}>
-            {showWarehouseForm ? 'Fermer' : '+ Entrepôt'}
-          </Button>
+          {canEditWarehouses ? (
+            <Button size="sm" variant="secondary" onClick={() => setShowWarehouseForm(s => !s)}>
+              {showWarehouseForm ? 'Fermer' : '+ Entrepôt'}
+            </Button>
+          ) : (
+            <span className="text-xs text-gray-600">Consultation seule</span>
+          )}
         </div>
-        {showWarehouseForm && (
+        {showWarehouseForm && canEditWarehouses && (
           <NewWarehouseForm onSubmit={handleCreateWarehouse} onCancel={() => setShowWarehouseForm(false)} />
         )}
         {actionError && <p className="text-xs text-red-400 mb-3">{actionError}</p>}
@@ -173,11 +187,11 @@ export function CountryPage() {
                   </div>
                   <div className="flex items-start gap-2">
                     <StatusBadge status={status} />
-                    <button
+                    {canEditWarehouses && <button
                       onClick={(e) => { e.stopPropagation(); handleDeleteWarehouse(w.id) }}
                       className="text-gray-600 hover:text-red-400 transition-colors text-sm leading-none mt-0.5"
                       title="Supprimer l'entrepôt"
-                    >✕</button>
+                    >✕</button>}
                   </div>
                 </div>
                 <div className="space-y-2">
@@ -199,9 +213,11 @@ export function CountryPage() {
               <h2 className="text-base font-semibold text-white">Lots stockés</h2>
               <p className="text-xs text-gray-500 mt-0.5">Triés par date de stockage (FIFO — les plus anciens en premier)</p>
             </div>
-            <Button size="sm" variant="secondary" onClick={() => setShowLotForm(s => !s)}>
-              {showLotForm ? 'Fermer' : '+ Lot'}
-            </Button>
+            {canEditLots && (
+              <Button size="sm" variant="secondary" onClick={() => setShowLotForm(s => !s)}>
+                {showLotForm ? 'Fermer' : '+ Lot'}
+              </Button>
+            )}
           </div>
 
           {/* Filtres */}
@@ -225,7 +241,7 @@ export function CountryPage() {
           </div>
         </div>
 
-        {showLotForm && warehouses.length > 0 && (
+        {showLotForm && canEditLots && warehouses.length > 0 && (
           <div className="px-5 pt-4">
             <NewLotForm
               warehouses={warehouses}
@@ -235,7 +251,7 @@ export function CountryPage() {
           </div>
         )}
 
-        <LotsTable lots={filteredLots} onDelete={handleDeleteLot} />
+        <LotsTable lots={filteredLots} onDelete={canEditLots ? handleDeleteLot : undefined} />
       </div>
     </div>
   )

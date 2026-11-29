@@ -3,10 +3,11 @@ import uuid
 from datetime import datetime, timezone
 
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import config, models
-from .email_service import send_alert_email
+from .email_service import notify_alert
 
 
 def _now():
@@ -82,8 +83,8 @@ def delete_lot(db: Session, lot_id: str) -> bool:
     lot = get_lot(db, lot_id)
     if not lot:
         return False
-    # nettoie les alertes liées à ce lot
-    db.query(models.Alert).filter(models.Alert.lot_id == lot_id).delete()
+    # nettoie les alertes liées à ce lot (et leur historique d'envoi)
+    _delete_alerts(db, models.Alert.lot_id == lot_id)
     db.delete(lot)
     db.commit()
     return True
@@ -115,8 +116,7 @@ def delete_warehouse(db: Session, warehouse_id: str) -> str:
         return "has_lots"
     db.query(models.Measurement).filter(
         models.Measurement.warehouse_id == warehouse_id).delete()
-    db.query(models.Alert).filter(
-        models.Alert.warehouse_id == warehouse_id).delete()
+    _delete_alerts(db, models.Alert.warehouse_id == warehouse_id)
     db.delete(wh)
     db.commit()
     return "ok"
@@ -187,6 +187,14 @@ def sensors_current(db: Session):
     return out
 
 
+def _delete_alerts(db: Session, criterion):
+    alert_ids = db.query(models.Alert.id).filter(criterion)
+    db.query(models.AlertNotification).filter(
+        models.AlertNotification.alert_id.in_(alert_ids.scalar_subquery())
+    ).delete(synchronize_session=False)
+    db.query(models.Alert).filter(criterion).delete(synchronize_session=False)
+
+
 # ─── Alertes ──────────────────────────────────────────────────────────────────
 def get_alerts(db: Session, country=None, type=None, status=None):
     q = db.query(models.Alert)
@@ -210,6 +218,13 @@ def resolve_alert(db: Session, alert_id: str):
     return alert
 
 
+def get_alert_notifications(db: Session, alert_id: str):
+    return (db.query(models.AlertNotification)
+            .filter(models.AlertNotification.alert_id == alert_id)
+            .order_by(models.AlertNotification.id)
+            .all())
+
+
 def alert_count(db: Session):
     active = db.query(func.count(models.Alert.id)).filter(models.Alert.status == "active").scalar()
     total = db.query(func.count(models.Alert.id)).scalar()
@@ -217,7 +232,12 @@ def alert_count(db: Session):
 
 
 def create_alert(db: Session, *, type, severity, warehouse, lot_id, message, dedup_key):
-    """Crée une alerte si aucune alerte ACTIVE de même dedup_key n'existe (anti-duplication)."""
+    """Crée une alerte si aucune alerte ACTIVE de même dedup_key n'existe (anti-duplication).
+
+    Le contrôle applicatif est doublé d'un index unique partiel en base
+    (`uq_alerts_active_dedup_key`) : en cas de course, l'insertion perdante échoue
+    proprement et AUCUN email n'est envoyé pour ce doublon.
+    """
     existing = (db.query(models.Alert)
                 .filter(models.Alert.dedup_key == dedup_key,
                         models.Alert.status == "active")
@@ -239,13 +259,14 @@ def create_alert(db: Session, *, type, severity, warehouse, lot_id, message, ded
         dedup_key=dedup_key,
     )
     db.add(alert)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        return None
     db.refresh(alert)
 
-    send_alert_email(
-        subject=f"[FutureKawa {config.CONFIG['name']}] Alerte {type} ({severity})",
-        body=f"{message}\nEntrepôt : {warehouse.name}\nResponsable : {config.CONFIG['manager']}",
-    )
+    notify_alert(db, alert)
     return alert
 
 

@@ -3,12 +3,14 @@
 Une seule image, paramétrée par COUNTRY. Routes internes (sans préfixe /api) :
 le backend CENTRAL ajoute le préfixe et consolide les 3 pays.
 """
+import hmac
 import threading
 import time
 from contextlib import asynccontextmanager
 from typing import List, Optional
 
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from . import alerts, config, crud, schemas
@@ -45,6 +47,25 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title=f"FutureKawa — Backend {config.CONFIG['name']}", lifespan=lifespan)
+
+# Routes accessibles sans jeton interne (sonde Docker + documentation).
+_PUBLIC_PATHS = {"/health", "/docs", "/redoc", "/openapi.json"}
+
+
+@app.middleware("http")
+async def require_internal_token(request: Request, call_next):
+    """Seul le central (porteur du jeton partagé) peut appeler ce backend.
+
+    Les permissions des utilisateurs sont contrôlées par le central ; ce garde
+    empêche de les contourner via les ports exposés des backends pays.
+    """
+    expected = config.INTERNAL_API_TOKEN
+    if expected and request.url.path not in _PUBLIC_PATHS:
+        provided = request.headers.get("X-Internal-Token", "")
+        if not hmac.compare_digest(provided.encode(), expected.encode()):
+            return JSONResponse(status_code=401,
+                                content={"detail": "Jeton interne manquant ou invalide"})
+    return await call_next(request)
 
 
 @app.get("/health")
@@ -161,6 +182,13 @@ def resolve_alert(alert_id: str, db: Session = Depends(get_db)):
     if not alert:
         raise HTTPException(status_code=404, detail="Alerte introuvable")
     return alert
+
+
+@app.get("/alerts/{alert_id}/notifications",
+         response_model=List[schemas.AlertNotificationOut])
+def alert_notifications(alert_id: str, db: Session = Depends(get_db)):
+    """Historique des envois d'email d'une alerte (un envoi max. par destinataire)."""
+    return crud.get_alert_notifications(db, alert_id)
 
 
 # ─── KPIs / FIFO ──────────────────────────────────────────────────────────────

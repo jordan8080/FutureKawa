@@ -9,6 +9,7 @@ import { CountriesPanel } from '../components/admin/CountriesPanel'
 import { lotsApi, alertsApi, warehousesApi } from '../api'
 import { COUNTRIES_CONFIG } from '../data/mockData'
 import { getWarehouseStatus } from '../utils/statusUtils'
+import { useAuth } from '../auth/AuthContext'
 
 const countries = Object.values(COUNTRIES_CONFIG)
 
@@ -83,6 +84,7 @@ function CountryCard({ country, warehouses, lots }) {
 }
 
 export function Dashboard() {
+  const { can } = useAuth()
   const [loading, setLoading] = useState(true)
   const [lots, setLots] = useState([])
   const [alerts, setAlerts] = useState([])
@@ -188,8 +190,8 @@ export function Dashboard() {
         )}
       </div>
 
-      {/* Administration des pays (registre central) */}
-      <CountriesPanel />
+      {/* Administration des pays (registre central) — admins uniquement */}
+      {can('countries:manage') && <CountriesPanel />}
     </div>
   )
 }

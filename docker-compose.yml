@@ -42,6 +42,8 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_FROM: ${SMTP_FROM:-alertes@futurekawa.com}
       SMTP_USE_TLS: ${SMTP_USE_TLS:-true}
+      ALERT_EXTRA_RECIPIENTS: ${ALERT_EXTRA_RECIPIENTS:-}
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-futurekawa-internal-dev-token}
     depends_on:
       postgres: { condition: service_healthy }
       mosquitto: { condition: service_started }
@@ -67,6 +69,8 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_FROM: ${SMTP_FROM:-alertes@futurekawa.com}
       SMTP_USE_TLS: ${SMTP_USE_TLS:-true}
+      ALERT_EXTRA_RECIPIENTS: ${ALERT_EXTRA_RECIPIENTS:-}
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-futurekawa-internal-dev-token}
     depends_on:
       postgres: { condition: service_healthy }
       mosquitto: { condition: service_started }
@@ -92,6 +96,8 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_FROM: ${SMTP_FROM:-alertes@futurekawa.com}
       SMTP_USE_TLS: ${SMTP_USE_TLS:-true}
+      ALERT_EXTRA_RECIPIENTS: ${ALERT_EXTRA_RECIPIENTS:-}
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-futurekawa-internal-dev-token}
     depends_on:
       postgres: { condition: service_healthy }
       mosquitto: { condition: service_started }
@@ -111,7 +117,17 @@ services:
       BRAZIL_URL: http://backend-brazil:8000
       ECUADOR_URL: http://backend-ecuador:8000
       COLOMBIA_URL: http://backend-colombia:8000
+      # Comptes utilisateurs (base dédiée, créée automatiquement si absente)
+      DATABASE_URL: postgresql+psycopg2://futurekawa:futurekawa@postgres:5432/futurekawa_central
+      JWT_SECRET: ${JWT_SECRET:-}
+      JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-480}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@futurekawa.com}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      SEED_DEMO_USERS: ${SEED_DEMO_USERS:-true}
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-}
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-futurekawa-internal-dev-token}
     depends_on:
+      postgres: { condition: service_healthy }
       backend-brazil: { condition: service_healthy }
       backend-ecuador: { condition: service_healthy }
       backend-colombia: { condition: service_healthy }

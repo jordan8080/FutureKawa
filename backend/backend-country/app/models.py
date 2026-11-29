@@ -1,7 +1,8 @@
 """Tables SQLAlchemy (une base par pays)."""
 from datetime import datetime, timezone
 
-from sqlalchemy import Column, DateTime, Float, ForeignKey, Integer, String
+from sqlalchemy import (Column, DateTime, Float, ForeignKey, Index, Integer, String,
+                        UniqueConstraint, text)
 
 from .database import Base
 
@@ -60,3 +61,34 @@ class Alert(Base):
     created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, index=True)
     status = Column(String, nullable=False, default="active")  # active|resolved
     dedup_key = Column(String, nullable=False, index=True)
+
+    __table_args__ = (
+        # Anti-duplication atomique : au plus UNE alerte active par cause, même si
+        # deux traitements concurrents (threads / réplicas) évaluent la même mesure.
+        Index("uq_alerts_active_dedup_key", "dedup_key", unique=True,
+              postgresql_where=text("status = 'active'"),
+              sqlite_where=text("status = 'active'")),
+    )
+
+
+class AlertNotification(Base):
+    """Registre des emails d'alerte (anti-duplication des envois).
+
+    La contrainte UNIQUE (alert_id, recipient) garantit qu'une même alerte n'est
+    jamais envoyée deux fois au même destinataire : la ligne est réservée AVANT
+    l'envoi, un second essai échoue donc sur la contrainte et n'envoie rien.
+    """
+    __tablename__ = "alert_notifications"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    alert_id = Column(String, ForeignKey("alerts.id", ondelete="CASCADE"),
+                      nullable=False, index=True)
+    recipient = Column(String, nullable=False)  # email normalisé (minuscules)
+    status = Column(String, nullable=False, default="pending")  # pending|sent|failed
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    sent_at = Column(DateTime(timezone=True), nullable=True)
+    error = Column(String, nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("alert_id", "recipient", name="uq_alert_notification_recipient"),
+    )

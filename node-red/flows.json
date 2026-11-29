@@ -4,7 +4,7 @@
     "type": "tab",
     "label": "FutureKawa — Alerting",
     "disabled": false,
-    "info": "Abonnement MQTT capteurs -> détection seuils par pays -> email (ou log si SMTP non configuré). Module indépendant du backend FastAPI."
+    "info": "Abonnement MQTT capteurs -> détection seuils par pays -> anti-doublon (une alerte n'est jamais envoyée deux fois au même destinataire) -> email (ou log si SMTP non configuré). Module indépendant du backend FastAPI."
   },
   {
     "id": "fkbroker",
@@ -43,14 +43,18 @@
     "inputs": 0,
     "x": 150,
     "y": 120,
-    "wires": [["fkdetect"]]
+    "wires": [
+      [
+        "fkdetect"
+      ]
+    ]
   },
   {
     "id": "fkdetect",
     "type": "function",
     "z": "fkflow",
     "name": "Détection seuils",
-    "func": "const T={brazil:{tmin:26,tmax:32,hmin:53,hmax:57},ecuador:{tmin:28,tmax:34,hmin:58,hmax:62},colombia:{tmin:23,tmax:29,hmin:78,hmax:82}};\nconst parts=(msg.topic||'').split('/');\nconst country=parts[1];\nconst cfg=T[country];\nif(!cfg){return null;}\nconst p=msg.payload||{};\nconst temp=Number(p.temperature);\nconst hum=Number(p.humidity);\nconst wid=p.warehouseId||parts[2]||'?';\nif(isNaN(temp)||isNaN(hum)){return null;}\nconst problems=[];\nif(temp<cfg.tmin||temp>cfg.tmax){problems.push('température '+temp+'°C hors plage ['+cfg.tmin+'-'+cfg.tmax+'°C]');}\nif(hum<cfg.hmin||hum>cfg.hmax){problems.push('humidité '+hum+'% hors plage ['+cfg.hmin+'-'+cfg.hmax+'%]');}\nif(problems.length===0){node.status({fill:'green',shape:'dot',text:wid+' OK'});return null;}\nnode.status({fill:'red',shape:'ring',text:'anomalie '+wid});\nmsg.country=country;\nmsg.warehouse=wid;\nmsg.subject='[Node-RED][FutureKawa '+country+'] Anomalie entrepôt '+wid;\nmsg.body='Anomalie détectée sur '+wid+' ('+country+') :\\n- '+problems.join('\\n- ')+'\\nMesure: '+temp+'°C / '+hum+'%';\nreturn msg;",
+    "func": "const T={brazil:{tmin:26,tmax:32,hmin:53,hmax:57},ecuador:{tmin:28,tmax:34,hmin:58,hmax:62},colombia:{tmin:23,tmax:29,hmin:78,hmax:82}};\nconst parts=(msg.topic||'').split('/');\nconst country=parts[1];\nconst cfg=T[country];\nif(!cfg){return null;}\nconst p=msg.payload||{};\nconst temp=Number(p.temperature);\nconst hum=Number(p.humidity);\nconst wid=p.warehouseId||parts[2]||'?';\nif(isNaN(temp)||isNaN(hum)){return null;}\n// Une entrée par cause en anomalie ; les causes absentes sont dans la plage.\n// Toutes les mesures sont transmises : le nœud anti-doublon a besoin des retours\n// à la normale pour clore une alerte.\nconst problems={};\nif(temp<cfg.tmin||temp>cfg.tmax){problems.temperature='température '+temp+'°C hors plage ['+cfg.tmin+'-'+cfg.tmax+'°C]';}\nif(hum<cfg.hmin||hum>cfg.hmax){problems.humidity='humidité '+hum+'% hors plage ['+cfg.hmin+'-'+cfg.hmax+'%]';}\nif(Object.keys(problems).length===0){node.status({fill:'green',shape:'dot',text:wid+' OK'});}\nelse{node.status({fill:'red',shape:'ring',text:'anomalie '+wid});}\nmsg.country=country;\nmsg.warehouse=wid;\nmsg.problems=problems;\nmsg.measure=temp+'°C / '+hum+'%';\nreturn msg;",
     "outputs": 1,
     "timeout": 0,
     "noerr": 0,
@@ -59,23 +63,55 @@
     "libs": [],
     "x": 370,
     "y": 120,
-    "wires": [["fkroute", "fkdbganom"]]
+    "wires": [
+      [
+        "fkdedup"
+      ]
+    ]
+  },
+  {
+    "id": "fkdedup",
+    "type": "function",
+    "z": "fkflow",
+    "name": "Anti-doublon email",
+    "func": "// Anti-doublon : une alerte = (destinataire, pays, entrepôt, cause).\n// Tant que l'anomalie persiste, l'alerte reste ouverte et n'est JAMAIS renvoyée\n// au même destinataire. Elle est close quand la mesure revient dans la plage\n// (une rechute ultérieure est une nouvelle alerte).\n// L'état est conservé dans le contexte 'file' (persistant, cf. settings.js) pour\n// survivre à un redémarrage ; à défaut Node-RED utilise le contexte mémoire.\nconst STORE='file';\nconst raw=env.get('SMTP_TO')||env.get('SMTP_FROM')||'responsable@futurekawa.com';\nconst recipients=[...new Set(String(raw).split(',').map(s=>s.trim().toLowerCase()).filter(Boolean))];\nconst open=flow.get('openAlerts',STORE)||{};\nconst out=[];\nlet changed=false;\nfor(const to of recipients){\n  const fresh=[];\n  for(const cause of ['temperature','humidity']){\n    const key=[to,msg.country,msg.warehouse,cause].join('|');\n    if(msg.problems[cause]){\n      if(!open[key]){open[key]=new Date().toISOString();fresh.push(msg.problems[cause]);changed=true;}\n    }else if(open[key]){delete open[key];changed=true;}\n  }\n  if(fresh.length){\n    const m=RED.util.cloneMessage(msg);\n    m.to=to;\n    m.subject='[Node-RED][FutureKawa '+msg.country+'] Anomalie entrepôt '+msg.warehouse;\n    m.body='Anomalie détectée sur '+msg.warehouse+' ('+msg.country+') :\\n- '+fresh.join('\\n- ')+'\\nMesure: '+msg.measure;\n    out.push(m);\n  }\n}\n// Mémorise AVANT l'envoi : un second passage ne peut plus renvoyer la même alerte.\nif(changed){flow.set('openAlerts',open,STORE);}\nconst n=Object.keys(open).length;\nnode.status({fill:n?'red':'green',shape:'dot',text:n+' alerte(s) ouverte(s)'});\nif(!out.length){return null;}\nreturn [out];",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 600,
+    "y": 120,
+    "wires": [
+      [
+        "fkroute",
+        "fkdbganom"
+      ]
+    ]
   },
   {
     "id": "fkroute",
     "type": "function",
     "z": "fkflow",
     "name": "Email ou log (fallback)",
-    "func": "const host=env.get('SMTP_HOST');\nif(!host){\n  node.warn('SMTP non configuré -> email simulé: '+msg.subject);\n  return [null,{topic:msg.subject,payload:msg.body}];\n}\nmsg.to=env.get('SMTP_TO')||env.get('SMTP_FROM')||'responsable@futurekawa.com';\nmsg.from=env.get('SMTP_FROM')||'node-red@futurekawa.com';\nmsg.topic=msg.subject;\nmsg.payload=msg.body;\nreturn [msg,null];",
+    "func": "const host=env.get('SMTP_HOST');\nif(!host){\n  node.warn('SMTP non configuré -> email simulé à '+msg.to+': '+msg.subject);\n  return [null,{topic:msg.subject,payload:'À: '+msg.to+'\\n'+msg.body}];\n}\nmsg.from=env.get('SMTP_FROM')||'node-red@futurekawa.com';\nmsg.topic=msg.subject;\nmsg.payload=msg.body;\nreturn [msg,null];",
     "outputs": 2,
     "timeout": 0,
     "noerr": 0,
     "initialize": "",
     "finalize": "",
     "libs": [],
-    "x": 610,
+    "x": 830,
     "y": 120,
-    "wires": [["fkemail"], ["fkdbglog"]]
+    "wires": [
+      [
+        "fkemail"
+      ],
+      [
+        "fkdbglog"
+      ]
+    ]
   },
   {
     "id": "fkemail",
@@ -87,7 +123,7 @@
     "tls": false,
     "name": "",
     "dname": "Envoi email alerte",
-    "x": 860,
+    "x": 1080,
     "y": 100,
     "wires": []
   },
@@ -104,7 +140,7 @@
     "targetType": "msg",
     "statusVal": "",
     "statusType": "auto",
-    "x": 870,
+    "x": 1090,
     "y": 160,
     "wires": []
   },
@@ -112,7 +148,7 @@
     "id": "fkdbganom",
     "type": "debug",
     "z": "fkflow",
-    "name": "Anomalies détectées",
+    "name": "Nouvelles alertes (dédupliquées)",
     "active": true,
     "tosidebar": true,
     "console": true,
@@ -121,7 +157,7 @@
     "targetType": "full",
     "statusVal": "",
     "statusType": "auto",
-    "x": 610,
+    "x": 830,
     "y": 200,
     "wires": []
   }

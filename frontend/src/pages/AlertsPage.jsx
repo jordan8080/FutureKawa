@@ -3,6 +3,7 @@ import { AlertItem } from '../components/alerts/AlertItem'
 import { PageLoader } from '../components/ui/LoadingSpinner'
 import { alertsApi } from '../api'
 import { COUNTRIES_CONFIG } from '../data/mockData'
+import { useAuth } from '../auth/AuthContext'
 
 const countries = [{ id: 'all', name: 'Tous les pays', emoji: '🌍' }, ...Object.values(COUNTRIES_CONFIG)]
 const TYPES = [
@@ -18,6 +19,7 @@ const STATUSES = [
 ]
 
 export function AlertsPage() {
+  const { can } = useAuth()
   const [loading, setLoading] = useState(true)
   const [alerts, setAlerts] = useState([])
   const [countryFilter, setCountryFilter] = useState('all')
@@ -28,10 +30,19 @@ export function AlertsPage() {
     alertsApi.getAll().then(setAlerts).finally(() => setLoading(false))
   }, [])
 
+  const [actionError, setActionError] = useState('')
+
   const handleResolve = async (alertId) => {
-    await alertsApi.resolve(alertId)
-    setAlerts(prev => prev.map(a => a.id === alertId ? { ...a, status: 'resolved' } : a))
+    setActionError('')
+    try {
+      await alertsApi.resolve(alertId)
+      setAlerts(prev => prev.map(a => a.id === alertId ? { ...a, status: 'resolved' } : a))
+    } catch (e) {
+      setActionError(e.message)
+    }
   }
+  // N'affiche « Résoudre » que si le serveur l'autorisera (pays du gestionnaire).
+  const resolverFor = (alert) => (can('alerts:resolve', alert.country) ? handleResolve : undefined)
 
   const filtered = alerts.filter(a => {
     const cOk = countryFilter === 'all' || a.country === countryFilter
@@ -98,6 +109,8 @@ export function AlertsPage() {
         <span className="text-xs text-gray-600 ml-auto">{filtered.length} résultat{filtered.length > 1 ? 's' : ''}</span>
       </div>
 
+      {actionError && <p className="text-xs text-red-400">{actionError}</p>}
+
       {/* Liste */}
       {filtered.length === 0 ? (
         <div className="bg-gray-900 border border-gray-800 rounded-xl p-12 text-center">
@@ -114,7 +127,7 @@ export function AlertsPage() {
                 Alertes actives
               </p>
               {filtered.filter(a => a.status === 'active').map(alert => (
-                <AlertItem key={alert.id} alert={alert} onResolve={handleResolve} />
+                <AlertItem key={alert.id} alert={alert} onResolve={resolverFor(alert)} />
               ))}
             </>
           )}
@@ -129,7 +142,7 @@ export function AlertsPage() {
             </>
           )}
           {statusFilter !== 'all' && filtered.map(alert => (
-            <AlertItem key={alert.id} alert={alert} onResolve={handleResolve} />
+            <AlertItem key={alert.id} alert={alert} onResolve={resolverFor(alert)} />
           ))}
         </div>
       )}

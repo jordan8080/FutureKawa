@@ -14,7 +14,7 @@ alertes automatiques, tri FIFO, multi-pays (Brésil, Équateur, Colombie).
                      │  proxy /api ─┼──────────────┐
                      └──────────────┘              ▼
                                           ┌──────────────┐
-                                          │   central    │  (FastAPI, sans DB)  :8001
+                                          │   central    │  (FastAPI + comptes) :8001
                                           │  consolide   │
                                           └──────┬───────┘
                          ┌───────────────────────┼───────────────────────┐
@@ -39,8 +39,10 @@ alertes automatiques, tri FIFO, multi-pays (Brésil, Équateur, Colombie).
 - **Backend pays** : une seule image (`backend/backend-country/`) lancée 3 fois, paramétrée par
   `COUNTRY`. Chaque instance a **sa base** PostgreSQL et écoute le broker MQTT. Contient la
   logique métier, le tri FIFO, les règles d'alerte, l'envoi d'email.
-- **Backend central** (`backend/backend-central/`) : **sans base**, interroge les 3 pays en HTTP
-  et consolide. C'est le **seul** service exposé au front. Toutes les routes sont préfixées `/api`.
+- **Backend central** (`backend/backend-central/`) : interroge les 3 pays en HTTP et consolide.
+  Il **authentifie** les utilisateurs et **vérifie leurs permissions** (base dédiée
+  `futurekawa_central`, qui ne contient que les comptes ; les données métier restent dans les
+  bases pays). Les backends pays n'acceptent que les appels du central (jeton interne). C'est le **seul** service exposé au front. Toutes les routes sont préfixées `/api`.
 - **Init bases** (`backend/db/`) : crée les 3 bases PostgreSQL au premier démarrage.
 - **Simulateur IoT** (`iot-simulator/`) : publie temp/humidité en MQTT pour les 6 entrepôts.
   Mode `normal` (dans les seuils) ou `anomalies` (dépassements → alertes).
@@ -81,6 +83,38 @@ docker compose up --build
 > Si le port 8082 est pris, changez `FRONTEND_ORIGIN` dans `.env` **et** le mapping de ports
 > du service `frontend` (les deux doivent correspondre, car l'URL est figée au build Vite).
 
+## Utilisateurs, rôles et permissions
+
+L'application exige une connexion. Au premier démarrage, le central crée :
+
+- un **administrateur** `ADMIN_EMAIL` (défaut `admin@futurekawa.com`), mot de passe `ADMIN_PASSWORD` ;
+- si `SEED_DEMO_USERS=true` (défaut) : un **gestionnaire par pays** (les responsables
+  `c.oliveira@`, `m.garcia@`, `a.martinez@futurekawa.com`) et un **utilisateur**
+  `lecteur@futurekawa.com`, mot de passe `DEMO_PASSWORD`.
+
+Si `ADMIN_PASSWORD` / `DEMO_PASSWORD` sont vides, un mot de passe aléatoire est généré et affiché
+**une seule fois** : `docker compose logs central | grep USERS`.
+
+| Rôle | Lecture | Lots / entrepôts / alertes | Registre des pays | Utilisateurs |
+|------|---------|----------------------------|-------------------|--------------|
+| **admin** | tout | tous les pays | ✅ | ✅ |
+| **gestionnaire** | tout | **son pays uniquement** | ❌ | ❌ |
+| **utilisateur** | tout | ❌ (lecture seule) | ❌ | ❌ |
+
+- **Contrôle côté serveur** : chaque route du central vérifie la session (JWT Bearer) et la
+  permission du rôle (`backend/backend-central/app/permissions.py`) **avant** de relayer vers un
+  pays. L'interface se contente de masquer les actions non autorisées.
+- Rôle et statut relus en base à chaque requête : rétrogradation / désactivation immédiates.
+  Changer de mot de passe ou désactiver un compte invalide ses sessions existantes.
+- Garde-fous : un admin ne peut ni se rétrograder, ni se désactiver, ni se supprimer ; il reste
+  toujours au moins un admin actif. Verrouillage temporaire après 5 échecs de connexion.
+- Les backends pays exigent l'en-tête `X-Internal-Token` (`INTERNAL_API_TOKEN`) : leurs ports
+  exposés (8011-8013) ne permettent pas de contourner les permissions (seul `/health` est public).
+- Profil : page « Mon profil » (nom, mot de passe, permissions). Administration : page
+  « Utilisateurs » (admins).
+
+> En production, définissez `JWT_SECRET`, `ADMIN_PASSWORD` et `INTERNAL_API_TOKEN` dans `.env`.
+
 ## Seuils par pays (idéal ± tolérance)
 
 | Pays | Température | Humidité |
@@ -94,9 +128,17 @@ docker compose up --build
 - **FIFO** : lots triés par date de stockage (plus anciens d'abord).
 - **Alertes auto** : température/humidité hors seuil, lot > 365 j (périmé), lot proche
   expiration (≥ 330 j). Types alignés sur le front : `temperature`, `humidity`, `lot_age`.
-- **Anti-duplication** : une seule alerte active par cause (`dedup_key`).
-- **Email** au responsable pays à chaque nouvelle alerte (**mode démo console** si SMTP non
-  configuré dans `.env`).
+- **Anti-duplication des alertes** : une seule alerte active par cause (`dedup_key`), garantie
+  aussi en base par un index unique partiel (aucun doublon même en cas d'accès concurrent).
+- **Email** au responsable pays (+ `ALERT_EXTRA_RECIPIENTS`) à chaque nouvelle alerte (**mode
+  démo console** si SMTP non configuré dans `.env`).
+- **Anti-duplication des emails** : une même alerte n'est **jamais envoyée deux fois au même
+  destinataire**. Chaque envoi est réservé dans la table `alert_notifications` (contrainte unique
+  `(alert_id, recipient)`, adresses normalisées) **avant** l'envoi : rejeu, redémarrage, appel
+  concurrent ou adresse listée deux fois n'envoient rien de plus. Sémantique « au plus une fois » :
+  un échec SMTP est tracé (`failed`) mais pas renvoyé automatiquement. Historique :
+  `GET /api/alerts/{id}/notifications`. Une **nouvelle** occurrence après résolution est une
+  nouvelle alerte, donc notifiée.
 - **Statuts de lot** : `conforme`, `alerte`, `perime`, `expedie` (recalculés selon les conditions).
 
 ## Démo des alertes IoT
@@ -120,7 +162,15 @@ MQTT**, détecte les anomalies et envoie un email (ou logue en console si SMTP n
   (repli console).
 - Seuils : Brésil 26–32 °C / 53–57 %, Équateur 28–34 / 58–62, Colombie 23–29 / 78–82.
 - Le flux est pré-chargé via l'image et persisté dans le volume `nodered_data` (les
-  modifications faites dans l'UI sont conservées). Pour repartir du flux d'origine après
+  modifications faites dans l'UI sont conservées).
+- **Anti-doublon** : le nœud *Anti-doublon email* ouvre une alerte par (destinataire, pays,
+  entrepôt, cause) et ne la renvoie **jamais** tant que l'anomalie dure ; elle est close au retour
+  dans la plage (une rechute = nouvelle alerte). `SMTP_TO` accepte plusieurs adresses séparées par
+  des virgules (doublons fusionnés). L'état est persisté (contexte `file`, cf.
+  `node-red/settings.js`) et survit à un redémarrage.
+  > Volume `nodered_data` créé **avant** cette version : il contient l'ancien flux. Pour charger
+  > le nouveau, importez `node-red/flows.json` dans l'UI (menu ☰ → Import → *Remplacer*) puis
+  > « Deploy », ou recréez le volume (voir ci-dessous — cela efface vos modifications Node-RED). Pour repartir du flux d'origine après
   l'avoir modifié : `docker volume rm futurekawa_nodered_data`.
 
 **Tester (voir une alerte partir) :**
@@ -191,5 +241,12 @@ Alertes : `GET /api/alerts?country=&type=&status=`, `POST /api/alerts/{id}/resol
 `GET /api/alerts/count` ·
 Entrepôts : `GET /api/warehouses`, `POST /api/warehouses`, `GET /api/countries/{c}/warehouses`,
 `GET /api/warehouses/{id}`, `DELETE /api/warehouses/{id}` ·
+Authentification / profil : `POST /api/auth/login`, `GET|PATCH /api/auth/me`,
+`POST /api/auth/me/password`, `GET /api/auth/roles` ·
+Utilisateurs (admin) : `GET|POST /api/users`, `GET|PATCH|DELETE /api/users/{id}` ·
+Historique des emails d'une alerte : `GET /api/alerts/{id}/notifications` ·
 Pays / consolidation : `GET /api/countries`, `POST /api/countries`, `DELETE /api/countries/{id}`,
 `GET /api/dashboard`, `GET /api/countries/{c}/kpis`, `GET /api/countries/{c}/fifo`.
+
+Toutes les routes ci-dessus (sauf `/api/health` et `/api/auth/login`) exigent l'en-tête
+`Authorization: Bearer <jeton>` ; les écritures sont filtrées par rôle et par pays.

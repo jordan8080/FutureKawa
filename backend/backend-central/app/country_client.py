@@ -10,6 +10,12 @@ from .config import COUNTRIES
 _client = httpx.AsyncClient(timeout=10.0)
 
 
+def _internal_headers():
+    """Jeton partagé prouvant au backend pays que l'appel vient du central."""
+    token = config.INTERNAL_API_TOKEN
+    return {"X-Internal-Token": token} if token else {}
+
+
 async def close_client():
     await _client.aclose()
 
@@ -26,7 +32,8 @@ def country_from_id(identifier: str):
 async def call(country: str, method: str, path: str, *, params=None, json=None):
     """Appel d'un backend pays. Renvoie (status_code, data)."""
     base = COUNTRIES[country]["url"]
-    resp = await _client.request(method, f"{base}{path}", params=params, json=json)
+    resp = await _client.request(method, f"{base}{path}", params=params, json=json,
+                                 headers=_internal_headers())
     data = resp.json() if resp.content else None
     return resp.status_code, data
 

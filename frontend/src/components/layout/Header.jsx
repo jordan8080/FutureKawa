@@ -11,6 +11,14 @@ function useBreadcrumb() {
     parts.push({ label: 'Alertes' })
     return parts
   }
+  if (pathname === '/profil') {
+    parts.push({ label: 'Mon profil' })
+    return parts
+  }
+  if (pathname === '/utilisateurs') {
+    parts.push({ label: 'Utilisateurs' })
+    return parts
+  }
 
   const payMatch = pathname.match(/^\/pays\/([^/]+)/)
   if (payMatch) {

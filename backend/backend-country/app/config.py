@@ -59,6 +59,18 @@ SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
 SMTP_FROM = os.getenv("SMTP_FROM", "alertes@futurekawa.com")
 SMTP_USE_TLS = os.getenv("SMTP_USE_TLS", "true").lower() == "true"
 
+# Destinataires supplémentaires des alertes (séparés par des virgules), en plus du
+# responsable pays. Les doublons (casse/espaces) sont fusionnés.
+ALERT_EXTRA_RECIPIENTS = [
+    a.strip() for a in os.getenv("ALERT_EXTRA_RECIPIENTS", "").split(",") if a.strip()
+]
+
+# Jeton partagé avec le backend central : si défini, toutes les routes (hors
+# /health et documentation) exigent l'en-tête X-Internal-Token. Les permissions
+# utilisateurs sont vérifiées par le central ; ce jeton empêche de le contourner
+# en appelant directement un backend pays.
+INTERNAL_API_TOKEN = os.getenv("INTERNAL_API_TOKEN", "")
+
 
 def temp_range():
     return (CONFIG["ideal_temp"] - CONFIG["tolerance_temp"],

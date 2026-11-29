@@ -94,3 +94,11 @@ class AlertOut(CamelModel):
 class AlertCount(CamelModel):
     active: int
     total: int
+
+
+class AlertNotificationOut(CamelModel):
+    alert_id: str
+    recipient: str
+    status: str
+    created_at: datetime
+    sent_at: Optional[datetime] = None
