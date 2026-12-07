@@ -43,8 +43,11 @@ async def get(country: str, path: str, params=None):
     return data
 
 
-async def fan_out(method: str, path: str, *, params=None):
-    """Interroge les 3 pays en parallèle. Renvoie la liste des résultats (pays joignables)."""
+async def fan_out(method: str, path: str, *, params=None, countries=None):
+    """Interroge les pays en parallèle (tous, ou seulement `countries`).
+
+    Renvoie la liste des résultats des pays joignables.
+    """
     async def _one(country):
         try:
             _, data = await call(country, method, path, params=params)
@@ -53,14 +56,15 @@ async def fan_out(method: str, path: str, *, params=None):
             print(f"[CENTRAL] {country} injoignable sur {path}: {exc}", flush=True)
             return None
 
-    results = await asyncio.gather(*[_one(c) for c in COUNTRIES])
+    targets = COUNTRIES if countries is None else [c for c in countries if c in COUNTRIES]
+    results = await asyncio.gather(*[_one(c) for c in targets])
     return [r for r in results if r is not None]
 
 
-async def fan_out_concat(path: str, *, params=None):
-    """Concatène les listes renvoyées par chaque pays."""
+async def fan_out_concat(path: str, *, params=None, countries=None):
+    """Concatène les listes renvoyées par chaque pays (tous, ou `countries`)."""
     merged = []
-    for data in await fan_out("GET", path, params=params):
+    for data in await fan_out("GET", path, params=params, countries=countries):
         if isinstance(data, list):
             merged.extend(data)
     return merged

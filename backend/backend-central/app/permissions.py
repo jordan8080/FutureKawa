@@ -4,11 +4,13 @@ Toutes les vérifications sont faites ICI, côté serveur : l'interface masque
 seulement les actions non autorisées (elle lit la liste `permissions` renvoyée
 par /api/auth/me), mais c'est le central qui accepte ou refuse chaque requête.
 
-| Rôle          | Lecture | Lots / entrepôts / alertes          | Pays | Utilisateurs |
-|---------------|---------|-------------------------------------|------|--------------|
-| admin         | tout    | tous les pays                       | oui  | oui          |
-| gestionnaire  | tout    | uniquement SON pays (`user.country`) | non  | non          |
-| utilisateur   | tout    | non (lecture seule)                 | non  | non          |
+| Rôle         | Lecture                | Écriture (lots,      | Pays, users, |
+|              |                        | entrepôts, alertes)  | simulation   |
+|--------------|------------------------|----------------------|--------------|
+| admin        | tous les pays          | tous les pays        | oui          |
+| gestionnaire | uniquement SON pays    | uniquement SON pays  | non          |
+| utilisateur  | son pays s'il en a un, | non (lecture seule)  | non          |
+|              | sinon tous (siège)     |                      |              |
 """
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -28,6 +30,7 @@ PERMISSIONS = {
     "lots:write": {ADMIN, MANAGER},
     "warehouses:write": {ADMIN, MANAGER},
     "alerts:resolve": {ADMIN, MANAGER},
+    "simulation:manage": {ADMIN},
     "countries:manage": {ADMIN},
     "users:manage": {ADMIN},
 }
@@ -50,6 +53,26 @@ def can_act_on_country(user: models.User, permission: str, country: str | None) 
     if permission in COUNTRY_SCOPED and user.role == MANAGER:
         return country is not None and country == user.country
     return True
+
+
+def visible_countries(user: models.User, all_countries) -> list[str]:
+    """Pays dont l'utilisateur peut LIRE les données.
+
+    L'admin voit tout. Un gestionnaire ne voit que son pays. Un utilisateur
+    rattaché à un pays ne voit que celui-ci ; sans pays (siège), il voit tout.
+    """
+    countries = list(all_countries)
+    if user.role == ADMIN:
+        return countries
+    if user.role == MANAGER:
+        return [c for c in countries if c == user.country]
+    if user.country:
+        return [c for c in countries if c == user.country]
+    return countries
+
+
+def can_view_country(user: models.User, country: str | None, all_countries) -> bool:
+    return country is not None and country in visible_countries(user, all_countries)
 
 
 _bearer = HTTPBearer(auto_error=False)

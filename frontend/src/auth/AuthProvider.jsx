@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { authApi } from '../api'
 import { UNAUTHORIZED_EVENT } from '../api/client'
-import { AuthContext, userCan } from './AuthContext'
+import { AuthContext, userCan, userCanView } from './AuthContext'
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
@@ -41,6 +41,7 @@ export function AuthProvider({ children }) {
     logout,
     setUser,
     can: (permission, country) => userCan(user, permission, country),
+    canView: (country) => userCanView(user, country),
   }), [user, loading, login, logout])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

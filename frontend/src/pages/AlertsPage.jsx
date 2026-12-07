@@ -5,7 +5,7 @@ import { alertsApi } from '../api'
 import { COUNTRIES_CONFIG } from '../data/mockData'
 import { useAuth } from '../auth/AuthContext'
 
-const countries = [{ id: 'all', name: 'Tous les pays', emoji: '🌍' }, ...Object.values(COUNTRIES_CONFIG)]
+const ALL_COUNTRIES = Object.values(COUNTRIES_CONFIG)
 const TYPES = [
   { value: 'all', label: 'Tous les types' },
   { value: 'temperature', label: '🌡️ Température' },
@@ -19,7 +19,11 @@ const STATUSES = [
 ]
 
 export function AlertsPage() {
-  const { can } = useAuth()
+  const { can, canView } = useAuth()
+  const visible = ALL_COUNTRIES.filter(c => canView(c.id))
+  const countries = visible.length > 1
+    ? [{ id: 'all', name: 'Tous les pays', emoji: '🌍' }, ...visible]
+    : visible
   const [loading, setLoading] = useState(true)
   const [alerts, setAlerts] = useState([])
   const [countryFilter, setCountryFilter] = useState('all')

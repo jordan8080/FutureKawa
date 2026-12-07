@@ -24,8 +24,9 @@ const STATUS_FILTER_OPTIONS = [
 export function CountryPage() {
   const { countryId } = useParams()
   const navigate = useNavigate()
-  const country = COUNTRIES_CONFIG[countryId]
-  const { can } = useAuth()
+  const { can, canView } = useAuth()
+  // Pays hors de la portée de l'utilisateur = traité comme introuvable (aucun appel).
+  const country = canView(countryId) ? COUNTRIES_CONFIG[countryId] : undefined
   const canEditLots = can('lots:write', countryId)
   const canEditWarehouses = can('warehouses:write', countryId)
 
@@ -88,7 +89,9 @@ export function CountryPage() {
     return (
       <div className="flex flex-col items-center justify-center py-24">
         <span className="text-5xl mb-4">🌍</span>
-        <p className="text-gray-300 text-lg font-medium">Pays non trouvé</p>
+        <p className="text-gray-300 text-lg font-medium">
+          {COUNTRIES_CONFIG[countryId] ? 'Accès limité à votre pays' : 'Pays non trouvé'}
+        </p>
         <button onClick={() => navigate('/')} className="mt-4 text-amber-400 text-sm hover:underline">
           Retour au dashboard
         </button>

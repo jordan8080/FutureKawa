@@ -60,3 +60,6 @@ DEMO_PASSWORD = os.getenv("DEMO_PASSWORD", "")
 
 # Jeton partagé envoyé aux backends pays (en-tête X-Internal-Token).
 INTERNAL_API_TOKEN = os.getenv("INTERNAL_API_TOKEN", "")
+
+# API interne du simulateur IoT (pilotage normal / anomalies / pause).
+SIMULATOR_URL = os.getenv("SIMULATOR_URL", "http://iot-simulator:8000").rstrip("/")

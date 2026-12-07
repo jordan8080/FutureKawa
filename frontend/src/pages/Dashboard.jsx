@@ -84,7 +84,9 @@ function CountryCard({ country, warehouses, lots }) {
 }
 
 export function Dashboard() {
-  const { can } = useAuth()
+  const { can, canView } = useAuth()
+  const visibleCountries = countries.filter(c => canView(c.id))
+  const singleCountry = visibleCountries.length === 1 ? visibleCountries[0] : null
   const [loading, setLoading] = useState(true)
   const [lots, setLots] = useState([])
   const [alerts, setAlerts] = useState([])
@@ -121,12 +123,16 @@ export function Dashboard() {
       {/* Page title */}
       <div>
         <h1 className="text-2xl font-bold text-white">Tableau de bord</h1>
-        <p className="text-gray-500 text-sm mt-1">Vue consolidée de toutes les exploitations</p>
+        <p className="text-gray-500 text-sm mt-1">
+          {singleCountry
+            ? `Exploitations ${singleCountry.emoji} ${singleCountry.name}`
+            : 'Vue consolidée de toutes les exploitations'}
+        </p>
       </div>
 
       {/* Stats row */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard label="Lots en stock" value={totalLots} sublabel="Tous pays confondus" icon="📦" accentColor="amber" />
+        <StatCard label="Lots en stock" value={totalLots} sublabel={singleCountry ? singleCountry.name : 'Tous pays confondus'} icon="📦" accentColor="amber" />
         <StatCard
           label="Alertes actives"
           value={activeAlerts}
@@ -156,7 +162,7 @@ export function Dashboard() {
           <h2 className="text-base font-semibold text-white">Pays & Exploitations</h2>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {countries.map(country => (
+          {visibleCountries.map(country => (
             <CountryCard
               key={country.id}
               country={country}

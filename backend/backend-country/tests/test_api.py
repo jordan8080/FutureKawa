@@ -4,7 +4,7 @@ Le client partage la même base SQLite que la fixture db_session (get_db surchar
 dans conftest), ce qui permet de préparer l'état puis de vérifier via l'API.
 Les réponses sont sérialisées en camelCase (cf. schemas.CamelModel).
 """
-from app import crud, models
+from app import crud, email_service, models
 from conftest import make_lot, make_warehouse
 
 
@@ -159,3 +159,25 @@ def test_filtre_alertes_par_type(client, db_session):
     data = resp.json()
     assert len(data) == 1
     assert data[0]["type"] == "humidity"
+
+
+# ─── Simulation : test d'alerte « lot périmé » ───────────────────────────────
+def test_simulation_lot_perime_cree_une_alerte(client, db_session, monkeypatch):
+    sent = []
+    monkeypatch.setattr(email_service, "_deliver",
+                        lambda to, subject, body, message_id: sent.append(subject))
+    make_warehouse(db_session)
+
+    resp = client.post("/simulation/expired-lot", json={"warehouseId": "w-br-1"})
+
+    assert resp.status_code == 201
+    lot = resp.json()
+    assert lot["status"] == "perime"
+    alerts = client.get("/alerts", params={"type": "lot_age"}).json()
+    assert [a["lotId"] for a in alerts] == [lot["id"]]
+    assert len(sent) == 1
+
+
+def test_simulation_lot_perime_entrepot_inconnu(client):
+    resp = client.post("/simulation/expired-lot", json={"warehouseId": "w-br-404"})
+    assert resp.status_code == 400

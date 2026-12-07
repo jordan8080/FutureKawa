@@ -164,6 +164,19 @@ def delete_lot(lot_id: str, db: Session = Depends(get_db)):
     return {"ok": True, "id": lot_id}
 
 
+@app.post("/simulation/expired-lot", response_model=schemas.LotOut, status_code=201)
+def simulate_expired_lot(payload: schemas.ExpiredLotSimulation,
+                         db: Session = Depends(get_db)):
+    """Test d'alerte « lot périmé » : crée un lot de démo stocké depuis plus que la
+    limite, puis évalue l'âge des lots (alerte lot_age + email immédiats)."""
+    if not crud.get_warehouse(db, payload.warehouse_id):
+        raise HTTPException(status_code=400, detail="Entrepôt inconnu")
+    lot = crud.create_expired_test_lot(db, payload.warehouse_id)
+    alerts.evaluate_lots_age(db)
+    db.refresh(lot)
+    return lot
+
+
 # ─── Alertes ──────────────────────────────────────────────────────────────────
 @app.get("/alerts", response_model=List[schemas.AlertOut])
 def list_alerts(country: Optional[str] = None, type: Optional[str] = None,

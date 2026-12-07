@@ -43,6 +43,8 @@ services:
       SMTP_FROM: ${SMTP_FROM:-alertes@futurekawa.com}
       SMTP_USE_TLS: ${SMTP_USE_TLS:-true}
       ALERT_EXTRA_RECIPIENTS: ${ALERT_EXTRA_RECIPIENTS:-}
+      ALERT_MANAGER_EMAIL: ${ALERT_MANAGER_EMAIL:-}
+      ALERT_EMAIL_COOLDOWN_HOURS: ${ALERT_EMAIL_COOLDOWN_HOURS:-6}
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-futurekawa-internal-dev-token}
     depends_on:
       postgres: { condition: service_healthy }
@@ -70,6 +72,8 @@ services:
       SMTP_FROM: ${SMTP_FROM:-alertes@futurekawa.com}
       SMTP_USE_TLS: ${SMTP_USE_TLS:-true}
       ALERT_EXTRA_RECIPIENTS: ${ALERT_EXTRA_RECIPIENTS:-}
+      ALERT_MANAGER_EMAIL: ${ALERT_MANAGER_EMAIL:-}
+      ALERT_EMAIL_COOLDOWN_HOURS: ${ALERT_EMAIL_COOLDOWN_HOURS:-6}
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-futurekawa-internal-dev-token}
     depends_on:
       postgres: { condition: service_healthy }
@@ -97,6 +101,8 @@ services:
       SMTP_FROM: ${SMTP_FROM:-alertes@futurekawa.com}
       SMTP_USE_TLS: ${SMTP_USE_TLS:-true}
       ALERT_EXTRA_RECIPIENTS: ${ALERT_EXTRA_RECIPIENTS:-}
+      ALERT_MANAGER_EMAIL: ${ALERT_MANAGER_EMAIL:-}
+      ALERT_EMAIL_COOLDOWN_HOURS: ${ALERT_EMAIL_COOLDOWN_HOURS:-6}
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-futurekawa-internal-dev-token}
     depends_on:
       postgres: { condition: service_healthy }
@@ -117,6 +123,7 @@ services:
       BRAZIL_URL: http://backend-brazil:8000
       ECUADOR_URL: http://backend-ecuador:8000
       COLOMBIA_URL: http://backend-colombia:8000
+      SIMULATOR_URL: http://iot-simulator:8000
       # Comptes utilisateurs (base dédiée, créée automatiquement si absente)
       DATABASE_URL: postgresql+psycopg2://futurekawa:futurekawa@postgres:5432/futurekawa_central
       JWT_SECRET: ${JWT_SECRET:-}
@@ -146,8 +153,9 @@ services:
     environment:
       MQTT_HOST: mosquitto
       MQTT_PORT: 1883
-      SIM_MODE: ${SIM_MODE:-anomalies}
+      SIM_MODE: ${SIM_MODE:-normal}
       SIM_INTERVAL: ${SIM_INTERVAL:-10}
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-futurekawa-internal-dev-token}
     depends_on:
       mosquitto: { condition: service_started }
       backend-brazil: { condition: service_healthy }
@@ -163,6 +171,7 @@ services:
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_FROM: ${SMTP_FROM:-alertes@futurekawa.com}
       SMTP_TO: ${SMTP_TO:-}
+      ALERT_EMAIL_COOLDOWN_HOURS: ${ALERT_EMAIL_COOLDOWN_HOURS:-6}
       TZ: Europe/Paris
     depends_on:
       mosquitto: { condition: service_started }

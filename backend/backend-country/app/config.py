@@ -34,7 +34,12 @@ if COUNTRY not in COUNTRIES:
         f"COUNTRY='{COUNTRY}' invalide. Valeurs: {list(COUNTRIES)}"
     )
 
-CONFIG = COUNTRIES[COUNTRY]
+CONFIG = dict(COUNTRIES[COUNTRY])
+
+# Remplace l'adresse du responsable pays pour l'envoi des alertes (démo : éviter
+# d'écrire aux adresses fictives @futurekawa.com). Vide = adresse du référentiel.
+if os.getenv("ALERT_MANAGER_EMAIL", "").strip():
+    CONFIG["manager_email"] = os.getenv("ALERT_MANAGER_EMAIL").strip()
 
 # Base de données (une base par pays).
 DATABASE_URL = os.getenv(
@@ -61,6 +66,10 @@ SMTP_USE_TLS = os.getenv("SMTP_USE_TLS", "true").lower() == "true"
 
 # Destinataires supplémentaires des alertes (séparés par des virgules), en plus du
 # responsable pays. Les doublons (casse/espaces) sont fusionnés.
+# Délai minimal avant de renvoyer un email pour la MÊME cause (entrepôt + type, ou
+# lot) au même destinataire, même si l'alerte a été résolue puis recréée. 0 = désactivé.
+ALERT_EMAIL_COOLDOWN_HOURS = float(os.getenv("ALERT_EMAIL_COOLDOWN_HOURS", "6"))
+
 ALERT_EXTRA_RECIPIENTS = [
     a.strip() for a in os.getenv("ALERT_EXTRA_RECIPIENTS", "").split(",") if a.strip()
 ]

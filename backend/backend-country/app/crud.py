@@ -1,6 +1,6 @@
 """Accès aux données + règles de tri (FIFO) et helpers métier."""
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
@@ -62,6 +62,25 @@ def create_lot(db: Session, data) -> models.Lot:
         weight=data.weight,
         variety=data.variety,
         grade=data.grade,
+    )
+    db.add(lot)
+    db.commit()
+    db.refresh(lot)
+    return lot
+
+
+def create_expired_test_lot(db: Session, warehouse_id: str) -> models.Lot:
+    """Lot de test stocké depuis (limite + 30) jours → déclenche une alerte lot_age."""
+    lot = models.Lot(
+        id=f"FK-{config.CONFIG['code']}-TEST-{uuid.uuid4().hex[:4].upper()}",
+        warehouse_id=warehouse_id,
+        country=config.COUNTRY,
+        exploitation="Lot de test (simulation)",
+        stored_at=_now() - timedelta(days=config.LOT_MAX_AGE_DAYS + 30),
+        status="conforme",
+        weight=100,
+        variety="Test",
+        grade="Test",
     )
     db.add(lot)
     db.commit()

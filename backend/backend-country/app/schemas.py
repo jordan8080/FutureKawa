@@ -102,3 +102,7 @@ class AlertNotificationOut(CamelModel):
     status: str
     created_at: datetime
     sent_at: Optional[datetime] = None
+
+
+class ExpiredLotSimulation(CamelModel):
+    warehouse_id: str

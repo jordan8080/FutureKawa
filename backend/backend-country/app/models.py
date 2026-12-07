@@ -84,7 +84,7 @@ class AlertNotification(Base):
     alert_id = Column(String, ForeignKey("alerts.id", ondelete="CASCADE"),
                       nullable=False, index=True)
     recipient = Column(String, nullable=False)  # email normalisé (minuscules)
-    status = Column(String, nullable=False, default="pending")  # pending|sent|failed
+    status = Column(String, nullable=False, default="pending")  # pending|sent|failed|skipped
     created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
     sent_at = Column(DateTime(timezone=True), nullable=True)
     error = Column(String, nullable=True)

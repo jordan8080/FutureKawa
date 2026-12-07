@@ -1,8 +1,11 @@
 """Tests de l'anti-duplication des emails d'alerte (app.email_service).
 
 Règle : une même alerte n'est jamais envoyée deux fois au même destinataire.
+Délai de 6 h : la même cause (dedup_key) n'est pas renvoyée au même destinataire.
 L'envoi réel (`_deliver`) est remplacé par un espion qui enregistre les appels.
 """
+from datetime import timedelta
+
 import pytest
 from sqlalchemy import text
 
@@ -105,8 +108,8 @@ def test_echec_smtp_trace_et_pas_de_renvoi(db_session, monkeypatch):
     assert "SMTP indisponible" in notif.error
 
 
-def test_nouvelle_alerte_apres_resolution_est_notifiee(db_session, outbox):
-    """Une nouvelle occurrence (nouvelle alerte) après résolution est bien notifiée."""
+def test_meme_cause_moins_de_6h_apres_n_est_pas_renvoyee(db_session, outbox):
+    """Alerte résolue puis recréée dans le délai : pas de second email (tracé skipped)."""
     wh = make_warehouse(db_session)
     first = _alert(db_session, wh)
     crud.resolve_alert(db_session, first.id)
@@ -114,6 +117,43 @@ def test_nouvelle_alerte_apres_resolution_est_notifiee(db_session, outbox):
     second = _alert(db_session, wh)
 
     assert second.id != first.id
+    assert len(outbox) == 1
+    notif = crud.get_alert_notifications(db_session, second.id)[0]
+    assert notif.status == "skipped"
+    assert first.id in notif.error
+
+
+def test_meme_cause_apres_le_delai_est_renvoyee(db_session, outbox):
+    """Au-delà de 6 h depuis le dernier envoi, la même cause est de nouveau notifiée."""
+    wh = make_warehouse(db_session)
+    first = _alert(db_session, wh)
+    notif = crud.get_alert_notifications(db_session, first.id)[0]
+    notif.sent_at = notif.sent_at - timedelta(hours=7)
+    db_session.commit()
+    crud.resolve_alert(db_session, first.id)
+
+    _alert(db_session, wh)
+
+    assert len(outbox) == 2
+
+
+def test_autre_cause_n_est_pas_bloquee_par_le_delai(db_session, outbox):
+    """Le délai est par cause : une alerte humidité part même juste après une température."""
+    wh = make_warehouse(db_session)
+    _alert(db_session, wh, dedup_key="temperature:w-br-1")
+    _alert(db_session, wh, dedup_key="humidity:w-br-1")
+
+    assert len(outbox) == 2
+
+
+def test_delai_desactive_renvoie_apres_resolution(db_session, outbox, monkeypatch):
+    monkeypatch.setattr(config, "ALERT_EMAIL_COOLDOWN_HOURS", 0)
+    wh = make_warehouse(db_session)
+    first = _alert(db_session, wh)
+    crud.resolve_alert(db_session, first.id)
+
+    _alert(db_session, wh)
+
     assert len(outbox) == 2
 
 

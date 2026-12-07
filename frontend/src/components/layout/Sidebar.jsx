@@ -39,8 +39,9 @@ function initials(name = '') {
 }
 
 export function Sidebar() {
-  const { user, can, logout } = useAuth()
+  const { user, can, canView, logout } = useAuth()
   const managed = user?.country ? COUNTRIES_CONFIG[user.country] : null
+  const visibleCountries = countries.filter(c => canView(c.id))
 
   return (
     <aside className="fixed left-0 top-0 h-screen w-64 bg-gray-950 border-r border-gray-800 flex flex-col z-40">
@@ -73,7 +74,7 @@ export function Sidebar() {
 
         <div className="pt-4">
           <p className="text-xs font-semibold text-gray-600 uppercase tracking-widest px-3 mb-2">Pays</p>
-          {countries.map(c => {
+          {visibleCountries.map(c => {
             const countryLots = LOTS.filter(l => l.country === c.id)
             const alertLots = countryLots.filter(l => l.status === 'alerte' || l.status === 'perime').length
             return (
@@ -85,6 +86,17 @@ export function Sidebar() {
             )
           })}
         </div>
+
+        {user?.permissions?.includes('simulation:manage') && (
+          <div className="pt-4">
+            <p className="text-xs font-semibold text-gray-600 uppercase tracking-widest px-3 mb-2">Outils</p>
+            <NavItem to="/simulation">
+              <span className="flex items-center gap-2.5">
+                <span>🧪</span> Simulation IoT
+              </span>
+            </NavItem>
+          </div>
+        )}
 
         <div className="pt-4">
           <p className="text-xs font-semibold text-gray-600 uppercase tracking-widest px-3 mb-2">Compte</p>

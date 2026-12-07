@@ -21,6 +21,15 @@ export function userCan(user, permission, country) {
   return true
 }
 
+// Miroir de visible_countries() côté serveur : l'admin voit tous les pays ; un
+// gestionnaire (ou un utilisateur rattaché à un pays) ne voit que le sien.
+export function userCanView(user, country) {
+  if (!user || !country) return false
+  if (user.role === 'admin') return true
+  if (user.role === 'gestionnaire' || user.country) return country === user.country
+  return true
+}
+
 export function useAuth() {
   const ctx = useContext(AuthContext)
   if (!ctx) throw new Error('useAuth doit être utilisé dans <AuthProvider>')

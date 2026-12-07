@@ -10,11 +10,14 @@ import { AlertsPage } from './pages/AlertsPage'
 import { LoginPage } from './pages/LoginPage'
 import { ProfilePage } from './pages/ProfilePage'
 import { UsersPage } from './pages/UsersPage'
+import { SimulationPage } from './pages/SimulationPage'
 
 // Masque une page si la permission manque (le serveur refuse de toute façon).
 function RequirePermission({ permission, children }) {
-  const { can } = useAuth()
-  return can(permission) ? children : <Navigate to="/" replace />
+  // Le rôle a-t-il la permission (au moins sur son pays) ? Le détail par pays
+  // est vérifié dans la page et, surtout, par le serveur.
+  const { user } = useAuth()
+  return user?.permissions?.includes(permission) ? children : <Navigate to="/" replace />
 }
 
 function AppRoutes() {
@@ -34,6 +37,10 @@ function AppRoutes() {
         <Route
           path="/utilisateurs"
           element={<RequirePermission permission="users:manage"><UsersPage /></RequirePermission>}
+        />
+        <Route
+          path="/simulation"
+          element={<RequirePermission permission="simulation:manage"><SimulationPage /></RequirePermission>}
         />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

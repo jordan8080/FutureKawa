@@ -6,10 +6,15 @@ est envoyé. Si la réservation existe déjà (rejeu, appel concurrent, réplica
 l'envoi est ignoré : une même alerte n'est jamais envoyée deux fois au même
 destinataire. Sémantique « au plus une fois » : un envoi en échec est tracé
 (`status = failed`) mais n'est pas renvoyé automatiquement.
+
+Délai de répit (ALERT_EMAIL_COOLDOWN_HOURS, 6 h par défaut) : si la MÊME cause
+(même `dedup_key` : entrepôt + type, ou lot) a déjà été envoyée à ce
+destinataire dans ce délai, la nouvelle alerte n'est pas renvoyée par email
+(ex. alerte résolue puis recréée peu après). L'envoi est tracé `status = skipped`.
 """
 import hashlib
 import smtplib
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from email.mime.text import MIMEText
 from email.utils import formatdate
 
@@ -81,6 +86,22 @@ def _reserve(db: Session, alert_id: str, recipient: str):
     return notif
 
 
+def _recently_sent(db: Session, alert: models.Alert, recipient: str):
+    """Dernier envoi réussi de la même cause à ce destinataire dans le délai de répit."""
+    if config.ALERT_EMAIL_COOLDOWN_HOURS <= 0:
+        return None
+    since = datetime.now(timezone.utc) - timedelta(hours=config.ALERT_EMAIL_COOLDOWN_HOURS)
+    return (db.query(models.AlertNotification)
+            .join(models.Alert, models.Alert.id == models.AlertNotification.alert_id)
+            .filter(models.Alert.dedup_key == alert.dedup_key,
+                    models.Alert.id != alert.id,
+                    models.AlertNotification.recipient == recipient,
+                    models.AlertNotification.status == "sent",
+                    models.AlertNotification.sent_at >= since)
+            .order_by(models.AlertNotification.sent_at.desc())
+            .first())
+
+
 def notify_alert(db: Session, alert: models.Alert) -> list[str]:
     """Envoie l'alerte à chaque destinataire au plus une fois.
 
@@ -99,6 +120,15 @@ def notify_alert(db: Session, alert: models.Alert) -> list[str]:
         if notif is None:
             print(f"[EMAIL] Doublon évité : alerte {alert.id} déjà envoyée à {recipient}",
                   flush=True)
+            continue
+        previous = _recently_sent(db, alert, recipient)
+        if previous is not None:
+            notif.status = "skipped"
+            notif.error = (f"Délai de {config.ALERT_EMAIL_COOLDOWN_HOURS:g} h : même cause déjà "
+                           f"envoyée (alerte {previous.alert_id})")
+            db.commit()
+            print(f"[EMAIL] Non renvoyé à {recipient} : {alert.dedup_key} déjà notifié il y a "
+                  f"moins de {config.ALERT_EMAIL_COOLDOWN_HOURS:g} h", flush=True)
             continue
         try:
             _deliver(recipient, subject, body, _message_id(alert.id, recipient))
